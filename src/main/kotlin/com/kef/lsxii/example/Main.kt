@@ -133,8 +133,9 @@ fun main() {
         // ── DSP Settings ────────────────────────────────────────────
         println("═══ DSP Settings ═══")
         val dsp = speaker.dsp.getAllSettings()
+        val balanceCenterLabel = if (speaker.dsp.isV2Dsp()) "center=0" else "center=30"
         println("  Audio Polarity:   ${dsp.audioPolarity}")
-        println("  Balance:          ${dsp.balance} (center=30)")
+        println("  Balance:          ${dsp.balance} ($balanceCenterLabel)")
         println("  Bass Extension:   ${dsp.bassExtension}")
         println("  Desk Mode:        ${dsp.deskMode}")
         println("  Wall Mode:        ${dsp.wallMode}")

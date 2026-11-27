@@ -15,13 +15,21 @@ import com.kef.lsxii.client.KefSpeaker
  * The speaker must already be on WiFi source with an active Deezer session.
  */
 fun main() {
-    val speakerHost = System.getenv("KEF_SPEAKER_HOST") ?: "192.168.68.50"
+    val speakerHost = System.getenv("KEF_SPEAKER_HOST")
+    val speaker: KefSpeaker = if (speakerHost != null) {
+        println("Connecting to KEF speaker at $speakerHost...")
+        KefSpeaker(speakerHost)
+    } else {
+        println("Discovering KEF speaker on local network (set KEF_SPEAKER_HOST=<ip> to specify directly)...")
+        KefSpeaker.discoverAndConnect() ?: run {
+            println("ERROR: No KEF speakers found on the network. Set KEF_SPEAKER_HOST=<ip>.")
+            return
+        }
+    }
 
-    println("Connecting to KEF speaker at $speakerHost...")
-
-    KefSpeaker(speakerHost).use { speaker ->
+    speaker.use {
         if (!speaker.isReachable()) {
-            println("ERROR: Speaker not reachable at $speakerHost")
+            println("ERROR: Speaker not reachable at ${speaker.host}")
             return
         }
         println("Speaker is reachable!")

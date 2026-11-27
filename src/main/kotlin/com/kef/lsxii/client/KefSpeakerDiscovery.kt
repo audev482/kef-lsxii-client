@@ -73,7 +73,19 @@ object KefSpeakerDiscovery {
             return "no routable IPv4 LAN subnets (Wi‑Fi off, VPN only, or interfaces filtered)"
         }
         return subnets.joinToString(prefix = "scan ", separator = "; ") { info ->
-            "${info.interfaceName} ${info.address}/${info.prefixLength} → ${info.prefix}.x"
+            val rangeDesc = if (info.prefixLength in 20..23) {
+                val baseOctets = info.prefix.split(".")
+                val blockCount = 1 shl (24 - info.prefixLength)
+                val startThird = baseOctets.getOrNull(2)?.toIntOrNull()
+                if (baseOctets.size == 3 && startThird != null) {
+                    "${baseOctets[0]}.${baseOctets[1]}.$startThird–${startThird + blockCount - 1}.x"
+                } else {
+                    "${info.prefix}.x"
+                }
+            } else {
+                "${info.prefix}.x"
+            }
+            "${info.interfaceName} ${info.address}/${info.prefixLength} → $rangeDesc"
         }
     }
 
@@ -120,9 +132,9 @@ object KefSpeakerDiscovery {
 
         // Strategy 1: Network scan (primary, most reliable)
         for (subnet in subnets) {
-            val speakers = scanSubnet(
-                subnet = subnet.prefix,
-                prefixLength = subnet.prefixLength,
+            val hosts = enumerateSubnetHosts(subnet)
+            val speakers = scanHosts(
+                hosts = hosts,
                 port = apiPort,
                 probeTimeoutMs = timeoutMs,
                 maxConcurrent = scanConcurrency
@@ -199,11 +211,26 @@ object KefSpeakerDiscovery {
         probeTimeoutMs: Long = 2000,
         maxConcurrent: Int = 100
     ): List<DiscoveredSpeaker> {
-        // Calculate host range based on prefix length
-        val hostRange = calculateHostRange(subnet, prefixLength)
+        val hosts = enumerateHosts(subnet, prefixLength)
+        return scanHosts(hosts, port, probeTimeoutMs, maxConcurrent)
+    }
+
+    /**
+     * Scan a specific list of host IP addresses for KEF speakers.
+     */
+    private fun scanHosts(
+        hosts: List<String>,
+        port: Int,
+        probeTimeoutMs: Long,
+        maxConcurrent: Int
+    ): List<DiscoveredSpeaker> {
+        if (hosts.isEmpty()) return emptyList()
+
+        // Cap per-host TCP connect timeout so wider subnets (e.g. /22) finish promptly.
+        val connectTimeoutMs = (probeTimeoutMs / 2).coerceIn(250L, 750L)
 
         // Phase 1: Fast TCP port scan to find hosts with open HTTP port
-        val openHosts = portScan(subnet, hostRange, port, probeTimeoutMs / 2, maxConcurrent)
+        val openHosts = portScanHosts(hosts, port, connectTimeoutMs, maxConcurrent)
 
         if (openHosts.isEmpty()) return emptyList()
 
@@ -215,13 +242,13 @@ object KefSpeakerDiscovery {
 
         val speakers = futures.mapNotNull { future ->
             try {
-                future.get(probeTimeoutMs + 1000, TimeUnit.MILLISECONDS)
+                future.get(probeTimeoutMs + 2000, TimeUnit.MILLISECONDS)
             } catch (_: Exception) {
                 null
             }
         }
 
-        executor.shutdown()
+        executor.shutdownNow()
         return speakers
     }
 
@@ -247,29 +274,8 @@ object KefSpeakerDiscovery {
         probeTimeoutMs: Long = 2000,
         maxConcurrent: Int = 100
     ): List<DiscoveredSpeaker> {
-        val range = startHost..endHost
-
-        // Phase 1: Fast TCP port scan
-        val openHosts = portScan(subnet, range, port, probeTimeoutMs / 2, maxConcurrent)
-
-        if (openHosts.isEmpty()) return emptyList()
-
-        // Phase 2: Probe each open host with KEF API
-        val executor = Executors.newFixedThreadPool(openHosts.size.coerceAtMost(maxConcurrent))
-        val futures = openHosts.map { host ->
-            executor.submit(Callable { probeKefApi(host, port, probeTimeoutMs) })
-        }
-
-        val speakers = futures.mapNotNull { future ->
-            try {
-                future.get(probeTimeoutMs + 1000, TimeUnit.MILLISECONDS)
-            } catch (_: Exception) {
-                null
-            }
-        }
-
-        executor.shutdown()
-        return speakers
+        val hosts = (startHost..endHost).map { "$subnet.$it" }
+        return scanHosts(hosts, port, probeTimeoutMs, maxConcurrent)
     }
 
     // ── Network Interface Detection ─────────────────────────────────────
@@ -333,36 +339,33 @@ object KefSpeakerDiscovery {
     // ── Port Scanning ───────────────────────────────────────────────────
 
     /**
-     * Perform a concurrent TCP port scan on a subnet range.
+     * Perform a concurrent TCP port scan on a list of host IP addresses.
      *
      * @return List of IP addresses with the specified port open.
      */
-    private fun portScan(
-        subnet: String,
-        hostRange: IntRange,
+    private fun portScanHosts(
+        hosts: List<String>,
         port: Int,
         timeoutMs: Long,
         maxConcurrent: Int
     ): List<String> {
-        val executor = Executors.newFixedThreadPool(maxConcurrent)
-        val futures = mutableListOf<Future<String?>>()
-
-        for (i in hostRange) {
-            val host = "$subnet.$i"
-            futures.add(executor.submit(Callable {
+        val executor = Executors.newFixedThreadPool(maxConcurrent.coerceAtMost(hosts.size).coerceAtLeast(1))
+        val futures = hosts.map { host ->
+            executor.submit(Callable {
                 if (isPortOpen(host, port, timeoutMs)) host else null
-            }))
+            })
         }
 
         val openHosts = futures.mapNotNull { future ->
             try {
-                future.get(timeoutMs + 1000, TimeUnit.MILLISECONDS)
+                // Each socket enforces timeoutMs internally; no premature queue-wait timeout.
+                future.get()
             } catch (_: Exception) {
                 null
             }
         }
 
-        executor.shutdown()
+        executor.shutdownNow()
         return openHosts
     }
 
@@ -450,17 +453,15 @@ object KefSpeakerDiscovery {
         val searchTargets = listOf("ssdp:all", "upnp:rootdevice", "urn:schemas-upnp-org:device:MediaRenderer:1")
 
         for (localAddr in localAddresses) {
-            for (st in searchTargets) {
-                try {
-                    val responses = sendSsdpSearch(st, timeoutMs, localAddr)
-                    for (response in responses) {
-                        if (isKefSsdpResponse(response.second)) {
-                            candidates.add(response.first)
-                        }
+            try {
+                val responses = sendSsdpSearches(searchTargets, timeoutMs, localAddr)
+                for (response in responses) {
+                    if (isKefSsdpResponse(response.second)) {
+                        candidates.add(response.first)
                     }
-                } catch (_: Exception) {
-                    // Continue with other targets/interfaces
                 }
+            } catch (_: Exception) {
+                // Continue with other interfaces
             }
         }
 
@@ -468,29 +469,17 @@ object KefSpeakerDiscovery {
     }
 
     /**
-     * Send an SSDP M-SEARCH query from a specific interface.
-     *
-     * Uses a DatagramSocket bound to the local address to send the multicast
-     * query and listen for unicast responses.
+     * Send SSDP M-SEARCH queries for all search targets on a single socket bound
+     * to [localAddress] and listen within a shared [timeoutMs] budget.
      */
-    private fun sendSsdpSearch(
-        searchTarget: String,
+    private fun sendSsdpSearches(
+        searchTargets: List<String>,
         timeoutMs: Long,
         localAddress: String
     ): List<Pair<String, String>> {
         val responses = mutableListOf<Pair<String, String>>()
 
-        val message = buildString {
-            append("M-SEARCH * HTTP/1.1\r\n")
-            append("HOST: $SSDP_ADDRESS:$SSDP_PORT\r\n")
-            append("MAN: \"ssdp:discover\"\r\n")
-            append("MX: ${(timeoutMs / 1000).coerceAtLeast(1)}\r\n")
-            append("ST: $searchTarget\r\n")
-            append("USER-AGENT: KefLsxiiClient/1.0\r\n")
-            append("\r\n")
-        }
-
-        // Bind to the specific local address so the query goes out the right interface
+        // Bind to the specific local address so the queries go out the right interface
         val localAddr = InetAddress.getByName(localAddress)
         val socket = DatagramSocket(0, localAddr).apply {
             soTimeout = timeoutMs.toInt()
@@ -499,15 +488,24 @@ object KefSpeakerDiscovery {
 
         try {
             val group = InetAddress.getByName(SSDP_ADDRESS)
-            val sendData = message.toByteArray(Charsets.UTF_8)
-            val sendPacket = DatagramPacket(sendData, sendData.size, group, SSDP_PORT)
+            val mx = (timeoutMs / 1000).coerceAtLeast(1)
 
-            // Send twice for reliability (UDP is unreliable)
-            socket.send(sendPacket)
-            Thread.sleep(100)
-            socket.send(sendPacket)
+            for (searchTarget in searchTargets) {
+                val message = buildString {
+                    append("M-SEARCH * HTTP/1.1\r\n")
+                    append("HOST: $SSDP_ADDRESS:$SSDP_PORT\r\n")
+                    append("MAN: \"ssdp:discover\"\r\n")
+                    append("MX: $mx\r\n")
+                    append("ST: $searchTarget\r\n")
+                    append("USER-AGENT: KefLsxiiClient/1.0\r\n")
+                    append("\r\n")
+                }
+                val sendData = message.toByteArray(Charsets.UTF_8)
+                val sendPacket = DatagramPacket(sendData, sendData.size, group, SSDP_PORT)
+                socket.send(sendPacket)
+            }
 
-            // Listen for unicast responses
+            // Listen for unicast responses until the shared deadline expires
             val buffer = ByteArray(4096)
             val deadline = System.currentTimeMillis() + timeoutMs
 
@@ -543,16 +541,78 @@ object KefSpeakerDiscovery {
     // ── Utility ─────────────────────────────────────────────────────────
 
     /**
-     * Calculate the host range for a given subnet prefix and prefix length.
+     * Enumerate all scannable host IPv4 addresses for a detected local [SubnetInfo].
+     *
+     * Supports standard `/24`, smaller subnets (`/25`..`/30`), and wider home/mesh
+     * subnets such as `/22` (e.g., TP-Link Deco `192.168.68.0/22` covering `.68`–`.71`)
+     * and `/23` (up to `/20`), prioritizing the device's own `/24` block first.
+     * For very wide networks (`< /20`, e.g., `/16`), falls back to the local `/24`
+     * containing [SubnetInfo.address] to keep scan time bounded.
      */
-    private fun calculateHostRange(@Suppress("UNUSED_PARAMETER") subnet: String, prefixLength: Int): IntRange {
-        // For /24: 1..254, for /22: depends on which /24 block we're in
-        // We scan the last octet range (1..254) since the subnet prefix
-        // already contains the first 3 octets
-        val hostBits = 32 - prefixLength
-        val maxHost = ((1 shl hostBits) - 2).coerceAtMost(254)
-        return 1..maxHost
+    internal fun enumerateSubnetHosts(subnet: SubnetInfo): List<String> {
+        val ipInt = parseIpv4ToInt(subnet.address) ?: return enumerateHosts(subnet.prefix, subnet.prefixLength)
+        val prefixLength = subnet.prefixLength
+        if (prefixLength >= 31) return emptyList()
+
+        // For huge subnets (< /20, e.g. /16), scan only the local /24 block around our own IP
+        if (prefixLength < 20) {
+            val localPrefix = intToIpv4(ipInt and 0xFFFFFF00.toInt()).substringBeforeLast('.')
+            return (1..254).map { "$localPrefix.$it" }
+        }
+
+        val allHosts = enumerateHostsFromInt(ipInt, prefixLength)
+        if (prefixLength >= 24) return allHosts
+
+        // Prioritize hosts in the device's own /24 block first
+        val localThirdPrefix = intToIpv4(ipInt and 0xFFFFFF00.toInt()).substringBeforeLast('.') + "."
+        val (sameBlock, otherBlocks) = allHosts.partition { it.startsWith(localThirdPrefix) }
+        return sameBlock + otherBlocks
     }
+
+    /**
+     * Enumerate all scannable host IPv4 addresses for a 3-octet [subnet] prefix
+     * (e.g., `"192.168.68"`) and CIDR [prefixLength] (e.g., `24` or `22`).
+     */
+    internal fun enumerateHosts(subnet: String, prefixLength: Int): List<String> {
+        if (prefixLength >= 31) return emptyList()
+        val baseIpInt = parseIpv4ToInt("$subnet.0") ?: return emptyList()
+        if (prefixLength < 20) {
+            return (1..254).map { "$subnet.$it" }
+        }
+        return enumerateHostsFromInt(baseIpInt, prefixLength)
+    }
+
+    private fun enumerateHostsFromInt(ipInt: Int, prefixLength: Int): List<String> {
+        val mask = if (prefixLength <= 0) 0 else (-1 shl (32 - prefixLength))
+        val networkInt = ipInt and mask
+        val broadcastInt = networkInt or mask.inv()
+        val start = networkInt.toLong() and 0xFFFFFFFFL
+        val end = broadcastInt.toLong() and 0xFFFFFFFFL
+        if (end - start <= 1L) return emptyList()
+
+        val result = ArrayList<String>((end - start - 1L).toInt())
+        var cur = start + 1L
+        while (cur < end) {
+            result.add(intToIpv4(cur.toInt()))
+            cur++
+        }
+        return result
+    }
+
+    private fun parseIpv4ToInt(ip: String): Int? {
+        val parts = ip.split(".")
+        if (parts.size != 4) return null
+        var result = 0
+        for (part in parts) {
+            val octet = part.toIntOrNull() ?: return null
+            if (octet !in 0..255) return null
+            result = (result shl 8) or octet
+        }
+        return result
+    }
+
+    private fun intToIpv4(value: Int): String =
+        "${(value ushr 24) and 0xFF}.${(value ushr 16) and 0xFF}.${(value ushr 8) and 0xFF}.${value and 0xFF}"
 
     // ── Internal Data Classes ───────────────────────────────────────────
 

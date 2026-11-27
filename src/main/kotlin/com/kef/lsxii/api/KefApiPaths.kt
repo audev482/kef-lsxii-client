@@ -62,6 +62,7 @@ object KefApiPaths {
     const val DISABLE_TOP_PANEL_LED = "settings:/kef/host/disableTopPanelLED"
     const val DISABLE_TOP_PANEL_STANDBY_LED = "settings:/kef/host/disableTopPanelStandbyLED"
     const val DEFAULT_VOLUME_ALL = "settings:/kef/host/defaultVolume"
+    const val DEFAULT_VOLUME_GLOBAL = "settings:/kef/host/defaultVolumeGlobal"
     const val DEFAULT_VOLUME_WIFI = "settings:/kef/host/defaultVolumeWifi"
     const val DEFAULT_VOLUME_BLUETOOTH = "settings:/kef/host/defaultVolumeBluetooth"
     const val DEFAULT_VOLUME_TV = "settings:/kef/host/defaultVolumeTV"
@@ -70,6 +71,7 @@ object KefApiPaths {
     const val DEFAULT_VOLUME_ANALOGUE = "settings:/kef/host/defaultVolumeAnalogue"
     const val DEFAULT_VOLUME_USB = "settings:/kef/host/defaultVolumeUSB"
     const val AUTO_SWITCH_HDMI = "settings:/kef/host/autoSwitchHDMI"
+    const val AUTO_SWITCH_TO_HDMI = "settings:/kef/host/autoSwitchToHDMI"
     const val USB_CHARGING = "settings:/kef/host/usbCharging"
 
     // ── Media Player Settings ───────────────────────────────────────────
@@ -80,7 +82,7 @@ object KefApiPaths {
     // ── Source ──────────────────────────────────────────────────────────
     const val PHYSICAL_SOURCE = "settings:/kef/play/physicalSource"
 
-    // ── DSP ─────────────────────────────────────────────────────────────
+    // ── DSP (v1 - firmware 2.x) ─────────────────────────────────────────
     const val DSP_AUDIO_POLARITY = "settings:/kef/dsp/audioPolarity"
     const val DSP_BALANCE = "settings:/kef/dsp/balance"
     const val DSP_BASS_EXTENSION = "settings:/kef/dsp/bassExtension"
@@ -91,6 +93,27 @@ object KefApiPaths {
     const val DSP_SUBWOOFER_GAIN = "settings:/kef/dsp/subwooferGain"
     const val DSP_SUBWOOFER_POLARITY = "settings:/kef/dsp/subwooferPolarity"
     const val DSP_SUBWOOFER_PRESET = "settings:/kef/dsp/subwooferPreset"
+
+    // ── DSP (v2 - firmware 3.x) ─────────────────────────────────────────
+    const val DSP_V2 = "settings:/kef/dsp/v2"
+    const val DSP_V2_AUDIO_POLARITY = "settings:/kef/dsp/v2/audioPolarity"
+    const val DSP_V2_BALANCE = "settings:/kef/dsp/v2/balance"
+    const val DSP_V2_BASS_EXTENSION = "settings:/kef/dsp/v2/bassExtension"
+    const val DSP_V2_DESK_MODE = "settings:/kef/dsp/v2/deskMode"
+    const val DSP_V2_DESK_MODE_SETTING = "settings:/kef/dsp/v2/deskModeSetting"
+    const val DSP_V2_DIALOGUE_MODE = "settings:/kef/dsp/v2/dialogueMode"
+    const val DSP_V2_WALL_MODE = "settings:/kef/dsp/v2/wallMode"
+    const val DSP_V2_WALL_MODE_SETTING = "settings:/kef/dsp/v2/wallModeSetting"
+    const val DSP_V2_HIGH_PASS_MODE = "settings:/kef/dsp/v2/highPassMode"
+    const val DSP_V2_HIGH_PASS_MODE_FREQ = "settings:/kef/dsp/v2/highPassModeFreq"
+    const val DSP_V2_PHASE_CORRECTION = "settings:/kef/dsp/v2/phaseCorrection"
+    const val DSP_V2_TREBLE_AMOUNT = "settings:/kef/dsp/v2/trebleAmount"
+    const val DSP_V2_SUBWOOFER_GAIN = "settings:/kef/dsp/v2/subwooferGain"
+    const val DSP_V2_SUBWOOFER_OUT = "settings:/kef/dsp/v2/subwooferOut"
+    const val DSP_V2_SUBWOOFER_COUNT = "settings:/kef/dsp/v2/subwooferCount"
+    const val DSP_V2_SUB_OUT_LP_FREQ = "settings:/kef/dsp/v2/subOutLPFreq"
+    const val DSP_V2_SUBWOOFER_POLARITY = "settings:/kef/dsp/v2/subwooferPolarity"
+    const val DSP_V2_SUBWOOFER_PRESET = "settings:/kef/dsp/v2/subwooferPreset"
 
     // ── System ──────────────────────────────────────────────────────────
     /** Primary MAC address of the speaker (string_ value). */

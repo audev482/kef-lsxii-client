@@ -1,5 +1,6 @@
 package com.kef.lsxii.client
 
+import com.kef.lsxii.api.KefApiException
 import com.kef.lsxii.api.KefApiPaths
 import com.kef.lsxii.api.KefApiTransport
 import com.kef.lsxii.model.enums.StandbyMode
@@ -123,10 +124,17 @@ class HostSettingsService internal constructor(private val transport: KefApiTran
     // ── Default Volumes ─────────────────────────────────────────────────
 
     /** Get the default volume for all sources (0-100). */
-    fun getDefaultVolumeAll(): Int = getInt(KefApiPaths.DEFAULT_VOLUME_ALL)
+    fun getDefaultVolumeAll(): Int = getIntWithFallback(
+        KefApiPaths.DEFAULT_VOLUME_GLOBAL,
+        KefApiPaths.DEFAULT_VOLUME_ALL
+    )
 
     /** Set the default volume for all sources (0-100). */
-    fun setDefaultVolumeAll(volume: Int): Boolean = setInt(KefApiPaths.DEFAULT_VOLUME_ALL, volume)
+    fun setDefaultVolumeAll(volume: Int): Boolean = setIntWithFallback(
+        KefApiPaths.DEFAULT_VOLUME_GLOBAL,
+        KefApiPaths.DEFAULT_VOLUME_ALL,
+        volume
+    )
 
     /** Get the default volume for WiFi source. */
     fun getDefaultVolumeWifi(): Int = getInt(KefApiPaths.DEFAULT_VOLUME_WIFI)
@@ -173,11 +181,17 @@ class HostSettingsService internal constructor(private val transport: KefApiTran
     // ── HDMI / USB ──────────────────────────────────────────────────────
 
     /** Whether auto-switch to HDMI (TV) is enabled when TV powers on. */
-    fun isAutoSwitchHdmiEnabled(): Boolean = getBool(KefApiPaths.AUTO_SWITCH_HDMI)
+    fun isAutoSwitchHdmiEnabled(): Boolean = getBoolWithFallback(
+        KefApiPaths.AUTO_SWITCH_TO_HDMI,
+        KefApiPaths.AUTO_SWITCH_HDMI
+    )
 
     /** Enable/disable auto-switch to HDMI when TV powers on. */
-    fun setAutoSwitchHdmiEnabled(enabled: Boolean): Boolean =
-        setBool(KefApiPaths.AUTO_SWITCH_HDMI, enabled)
+    fun setAutoSwitchHdmiEnabled(enabled: Boolean): Boolean = setBoolWithFallback(
+        KefApiPaths.AUTO_SWITCH_TO_HDMI,
+        KefApiPaths.AUTO_SWITCH_HDMI,
+        enabled
+    )
 
     /** Whether USB charging is enabled. */
     fun isUsbChargingEnabled(): Boolean = getBool(KefApiPaths.USB_CHARGING)
@@ -229,4 +243,36 @@ class HostSettingsService internal constructor(private val transport: KefApiTran
 
     private fun setInt(path: String, value: Int): Boolean =
         transport.setData(path, KefValue.Int32Value(value))
+
+    private fun getBoolWithFallback(primaryPath: String, legacyPath: String): Boolean {
+        return try {
+            getBool(primaryPath)
+        } catch (_: KefApiException) {
+            getBool(legacyPath)
+        }
+    }
+
+    private fun setBoolWithFallback(primaryPath: String, legacyPath: String, value: Boolean): Boolean {
+        return try {
+            setBool(primaryPath, value)
+        } catch (_: KefApiException) {
+            setBool(legacyPath, value)
+        }
+    }
+
+    private fun getIntWithFallback(primaryPath: String, legacyPath: String): Int {
+        return try {
+            getInt(primaryPath)
+        } catch (_: KefApiException) {
+            getInt(legacyPath)
+        }
+    }
+
+    private fun setIntWithFallback(primaryPath: String, legacyPath: String, value: Int): Boolean {
+        return try {
+            setInt(primaryPath, value)
+        } catch (_: KefApiException) {
+            setInt(legacyPath, value)
+        }
+    }
 }

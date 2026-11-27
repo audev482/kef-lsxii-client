@@ -54,6 +54,14 @@ sealed class KefValue {
         }
     }
 
+    /** 64-bit floating-point value wrapper (used by DSP v2 settings like trebleAmount, frequencies). */
+    data class DoubleValue(val value: Double) : KefValue() {
+        override fun toJson(): JsonObject = buildJsonObject {
+            put("type", "double_")
+            put("double_", value)
+        }
+    }
+
     /**
      * KEF-specific enum value wrapper.
      * The type field is the enum type name (e.g., "kefPhysicalSource"),
@@ -94,6 +102,7 @@ sealed class KefValue {
                 "i64_" -> Int64Value(obj["i64_"]!!.jsonPrimitive.long)
                 "i16_" -> Int16Value(obj["i16_"]!!.jsonPrimitive.int)
                 "bool_" -> BoolValue(obj["bool_"]!!.jsonPrimitive.boolean)
+                "double_" -> DoubleValue(obj["double_"]!!.jsonPrimitive.double)
                 else -> {
                     // KEF enum types: the type name is also the key for the value
                     val enumValue = obj[type]?.jsonPrimitive?.content
@@ -118,5 +127,8 @@ sealed class KefValue {
 
         /** Create a boolean value. */
         fun bool(value: Boolean): BoolValue = BoolValue(value)
+
+        /** Create a double value. */
+        fun double(value: Double): DoubleValue = DoubleValue(value)
     }
 }
