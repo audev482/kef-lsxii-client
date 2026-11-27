@@ -4,6 +4,8 @@ import com.kef.lsxii.model.enums.*
 import com.kef.lsxii.model.values.KefValue
 import com.sun.net.httpserver.HttpServer
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import java.net.InetSocketAddress
 import java.net.URLDecoder
 import kotlin.test.Test
@@ -143,12 +145,19 @@ class KefFirmwareV3CompatibilityTest {
             }
         }
         server.createContext("/api/setData") { exchange ->
-            val params = parseQuery(exchange.requestURI.rawQuery ?: "")
-            val path = params["path"] ?: ""
-            val value = params["value"] ?: ""
+            if (!exchange.requestMethod.equals("POST", ignoreCase = true)) {
+                val err = "Method Not Allowed".toByteArray()
+                exchange.sendResponseHeaders(405, err.size.toLong())
+                exchange.responseBody.use { it.write(err) }
+                return@createContext
+            }
+            val rawBody = exchange.requestBody.bufferedReader().use { it.readText() }
+            val bodyObj = Json.parseToJsonElement(rawBody).jsonObject
+            val path = bodyObj["path"]?.jsonPrimitive?.content ?: ""
+            val value = bodyObj["value"]?.toString() ?: ""
             if (getDataResponses.containsKey(path)) {
                 setCalls.add(path to value)
-                val ok = "true".toByteArray()
+                val ok = """{"value":$value}""".toByteArray()
                 exchange.sendResponseHeaders(200, ok.size.toLong())
                 exchange.responseBody.use { it.write(ok) }
             } else {

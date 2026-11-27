@@ -109,8 +109,9 @@ class KefApiTransport(
     /**
      * Write a typed value to the speaker's settings/player tree.
      *
-     * The KEF API uses GET requests with query parameters for setData,
-     * where the value is a JSON string passed as a query parameter.
+     * Uses `POST /api/setData` with a JSON body (`{"path":"...","role":"...","value":...}`),
+     * which is required on KEF firmware 3.x (where `GET /api/setData` returns HTTP 405)
+     * and also supported on firmware 2.x.
      *
      * @param path The path to write to.
      * @param value The [KefValue] to set.
@@ -120,51 +121,25 @@ class KefApiTransport(
      * @throws KefConnectionException if the speaker is unreachable.
      */
     fun setData(path: String, value: KefValue, role: String = "value"): Boolean {
-        val url = HttpUrl.Builder()
-            .scheme("http")
-            .host(host)
-            .port(port)
-            .addPathSegments("api/setData")
-            .addQueryParameter("path", path)
-            .addQueryParameter("roles", role)
-            .addQueryParameter("value", value.toJson().toString())
-            .build()
+        val responseBody = setDataPost(path, role, value.toJson().toString())
 
-        val request = Request.Builder().url(url).get().build()
-        val responseBody = executeRequest(request)
-
-        // setData returns a JSON response on success
         if (responseBody.trim() == "true") return true
-
-        // Check for error
         checkForError(responseBody)
         return true
     }
 
     /**
-     * Write a raw string value to the speaker (used for player control commands).
+     * Write a raw JSON value to the speaker (used for player control commands).
      *
-     * The KEF API uses GET requests with query parameters for setData,
-     * where the value is passed as a query parameter string.
+     * Uses `POST /api/setData` with a JSON body (`{"path":"...","role":"...","value":...}`).
      *
      * @param path The path to write to.
-     * @param value The raw string value (e.g., `{"control":"pause"}`).
+     * @param value The raw JSON value string (e.g., `{"control":"pause"}`).
      * @param role The role to set (default "activate").
      * @return true if the operation succeeded.
      */
     fun setDataString(path: String, value: String, role: String = "activate"): Boolean {
-        val url = HttpUrl.Builder()
-            .scheme("http")
-            .host(host)
-            .port(port)
-            .addPathSegments("api/setData")
-            .addQueryParameter("path", path)
-            .addQueryParameter("roles", role)
-            .addQueryParameter("value", value)
-            .build()
-
-        val request = Request.Builder().url(url).get().build()
-        val responseBody = executeRequest(request)
+        val responseBody = setDataPost(path, role, value)
 
         if (responseBody.trim() == "true") return true
         checkForError(responseBody)
@@ -244,18 +219,8 @@ class KefApiTransport(
      * @throws KefConnectionException if the speaker is unreachable.
      */
     fun activatePath(path: String): String {
-        val url = HttpUrl.Builder()
-            .scheme("http")
-            .host(host)
-            .port(port)
-            .addPathSegments("api/setData")
-            .addQueryParameter("path", path)
-            .addQueryParameter("roles", "activate")
-            .addQueryParameter("value", "null")
-            .build()
-
-        val request = Request.Builder().url(url).get().build()
-        val responseBody = executeRequest(request)
+        val responseBody = setDataPost(path, "activate", "null")
+        checkForError(responseBody)
         return responseBody
     }
 
