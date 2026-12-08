@@ -14,6 +14,7 @@ enum class PhysicalSource(val apiValue: String) {
     @SerialName("optical") OPTICAL("optical"),
     @SerialName("coaxial") COAXIAL("coaxial"),
     @SerialName("analog") ANALOG("analog"),
+    @SerialName("usb") USB("usb"),
 
     /**
      * Used to power on the speaker by setting the physical source to "powerOn".

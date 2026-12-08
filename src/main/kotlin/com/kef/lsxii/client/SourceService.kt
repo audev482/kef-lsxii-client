@@ -49,4 +49,7 @@ class SourceService internal constructor(private val transport: KefApiTransport)
 
     /** Switch to 3.5mm Aux input. */
     fun switchToAnalog(): Boolean = setSource(PhysicalSource.ANALOG)
+
+    /** Switch to USB-C input. */
+    fun switchToUsb(): Boolean = setSource(PhysicalSource.USB)
 }
